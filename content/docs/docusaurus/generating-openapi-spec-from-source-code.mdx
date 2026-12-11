@@ -3,7 +3,6 @@ title: Generating OpenAPI spec from source code
 description: How the combined OpenAPI spec is built from six services at build time — Java via springdoc, Go via route tables, merged and validated, never committed.
 ---
 
-_Dec 11, 2026 · @Ravi_
 
 ## Overview
 
@@ -45,9 +44,7 @@ scripts/openapi-spec.sh -o openapi-spec.json
 
 ## Pipeline at a glance
 
-<Callout title="Spec pipeline">
-  6 services, 4 stages. The Java services describe themselves through springdoc, and the Go services through their route tables. `merge_specs.py` uses the gateway's `application.yml` to place each Go operation under its gateway path. Only a validated file reaches the appliance and the docs site.
-</Callout>
+![pipeline](./images/pipeline.png)
 
 ## Stage 1: Java services
 

@@ -1,9 +1,7 @@
 ---
 title: Generating API documentation from source code
-description: Why hand-written API docs drift, and how CS Composer keeps its documentation accurate by generating it from the code itself.
+description: Why hand-written API docs drift, and how Corespan keeps its documentation accurate by generating it from the code itself.
 ---
-
-_Dec 11, 2026 · @Ravi_
 
 ## Why most API documentation drifts
 
@@ -15,7 +13,7 @@ The result is a manual that promises things the software no longer does. People 
 
 ## Our approach: the docs come from the code
 
-CS Composer avoids that drift with one idea, the documentation is generated from the code itself.
+Corespan avoids that drift with one idea, the documentation is generated from the code itself.
 
 Each part of the product already carries a precise description of the commands it offers — it needs that description to do its job. We reuse exactly that description to build the manual. Nothing is copied over or retyped.
 
@@ -27,13 +25,11 @@ Imagine a restaurant where the printed menu is generated straight from the kitch
 
 If the chef adds a dish or changes an ingredient, the menu updates itself. A diner can never order something the kitchen no longer makes, and the menu can never promise a dish that isn't on the cards. The menu and the kitchen stay in step — not because someone remembered to reprint it, but because one is built from the other.
 
-CS Composer's API documentation works the same way. The recipe cards are the code; the menu is the documentation.
+Corespan's API documentation works the same way. The recipe cards are the code; the menu is the documentation.
 
-## How it works, step by step
+## How it works
 
-<Callout title="How the docs are built">
-  5 steps, one gate. Each part of the product describes itself, a build gathers and combines those descriptions, and the result must pass an automatic check before it is published.
-</Callout>
+![How it works](./images/step-by-step.png)
 
 ## What this means for you
 
@@ -52,4 +48,4 @@ For readers who want the mechanics: each service produces a formal description o
 
 A build step collects all of these descriptions, merges them into a single specification, and runs an automated validator over the result. If validation fails, the build fails. The validated file is then shipped inside the product and published to the documentation site.
 
-Refer to [Generating OpenAPI spec from source code](/docs/docusaurus/generating-openapi-spec-from-source-code) for more details.
+Refer to [how Corespan generates the OpenAPI spec from source code](/docs/docusaurus/generating-openapi-spec-from-source-code) for more details.
