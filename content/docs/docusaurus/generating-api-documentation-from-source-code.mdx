@@ -1,0 +1,51 @@
+---
+title: Generating API documentation from source code
+description: Why hand-written API docs drift, and how Corespan keeps its documentation accurate by generating it from the code itself.
+---
+
+## Why most API documentation drifts
+
+An API is the set of commands one piece of software offers to another. Its documentation is the manual for those commands — what each one does, what it needs, and what it gives back.
+
+In many products, that manual is written and updated by hand, separately from the code. But the code changes often, and the manual does not always keep up. Over time the two drift apart.
+
+The result is a manual that promises things the software no longer does. People follow instructions that quietly stopped working, and no one notices until something breaks.
+
+## Our approach: the docs come from the code
+
+Corespan avoids that drift with one idea, the documentation is generated from the code itself.
+
+Each part of the product already carries a precise description of the commands it offers — it needs that description to do its job. We reuse exactly that description to build the manual. Nothing is copied over or retyped.
+
+So if the code says what a command does, the documentation says the same thing, automatically. The two cannot disagree, because one is built from the other.
+
+## A simple analogy
+
+Imagine a restaurant where the printed menu is generated straight from the kitchen's own recipe cards, the moment the kitchen opens.
+
+If the chef adds a dish or changes an ingredient, the menu updates itself. A diner can never order something the kitchen no longer makes, and the menu can never promise a dish that isn't on the cards. The menu and the kitchen stay in step — not because someone remembered to reprint it, but because one is built from the other.
+
+Corespan's API documentation works the same way. The recipe cards are the code; the menu is the documentation.
+
+## How it works
+
+![How it works](./images/step-by-step.png)
+
+## What this means for you
+
+You can treat the API documentation as a current, accurate description of the product, not a best-effort manual that may be lagging behind.
+
+| If you… | What this means for you |
+| --- | --- |
+| Support a customer | The published docs match the software the customer is actually running, so you can rely on them while troubleshooting. |
+| Sell or demo the product | You can point customers at the API docs with confidence that they reflect what ships, not an older plan. |
+| Manage the product | New or changed commands are documented the moment they are built. Documentation is never a separate task left for later. |
+| Build against the API (integrator) | The manual you work from is always in step with the appliance in front of you. |
+
+## Under the hood
+
+For readers who want the mechanics: each service produces a formal description of its own commands in a widely used standard called OpenAPI. The Java services derive it from their request handlers; the Go services derive it from their route tables.
+
+A build step collects all of these descriptions, merges them into a single specification, and runs an automated validator over the result. If validation fails, the build fails. The validated file is then shipped inside the product and published to the documentation site.
+
+Refer to [how Corespan generates the OpenAPI spec from source code](/docs/docusaurus/generating-openapi-spec-from-source-code) for more details.

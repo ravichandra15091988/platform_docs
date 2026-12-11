@@ -1,0 +1,176 @@
+---
+title: Generating OpenAPI spec from source code
+description: How the combined OpenAPI spec is built from six services at build time — Java via springdoc, Go via route tables, merged and validated, never committed.
+---
+
+
+## Overview
+
+The OpenAPI spec is built from source code each time it is needed. It is not a hand-written file, and no `openapi-spec.json` is checked into the repository. Six services each describe their own API. A merge step combines those descriptions into one validated document.
+
+All of the build logic lives in one shell function, `openapi_spec()`, in `build/lib/common.sh`. Every script that needs the spec calls this function, so the docs site, the appliance and a local build all get the same document.
+
+The spec is generated without starting any service. Each service describes itself from its web layer inside a pinned Docker image. The result depends only on the source code and the pinned toolchain, not on a running environment.
+
+| Stage | Input | Tool | Output |
+| --- | --- | --- | --- |
+| 1. Java services | Controller annotations | springdoc-openapi, run by Gradle | One spec fragment per service |
+| 2. Go services | Route tables (`routes.go`) | Shared `src/libs/go/openapi` library | One spec fragment per service |
+| 3. Merge | Six fragments + gateway routes | `merge_specs.py` | One combined spec |
+| 4. Validate | Combined spec | `openapi_spec_validator` | The final JSON file |
+
+### Prerequisites and constraints
+
+- **Docker is required.** Every stage runs in a pinned image.
+- **The Nexus mirror must be reachable.** The pinned images and dependencies are pulled from it.
+- **Run one build per checkout at a time.** Builds share the Gradle cache and build directories, so two runs in the same checkout interfere with each other.
+- **The spec is not committed.** Generate it when you need it, and do not edit a generated file by hand. Change the annotations or route tables instead.
+
+## Entry points
+
+Three scripts produce the spec. Each one calls `openapi_spec()` and uses the output for a different purpose.
+
+| Script | When to use it | What happens to the spec |
+| --- | --- | --- |
+| `scripts/openapi-spec.sh -o FILE` | You only need the spec file | Written to `FILE`. No image is built. |
+| `scripts/external-docs.sh` | You are building the public docs site | Used as the source for the site's API reference (`external-docs.sh`, lines 234–235). Skipped when you pass `--no-api`. |
+| `scripts/build-app-images.sh` | You are building appliance images | Packaged in the `api-docs` image. Each appliance serves it at `/api-docs/`. |
+
+To generate the spec on its own, run:
+
+```bash
+scripts/openapi-spec.sh -o openapi-spec.json
+```
+
+## Pipeline at a glance
+
+![pipeline](./images/pipeline.png)
+
+## Stage 1: Java services
+
+The two Java services, **gateway-service** and **product-service**, generate their specs from controller annotations. Both run at the same time, each in the pinned JDK image (`common.sh`).
+
+```bash
+./gradlew openApiSpec   # writes build/openapi/<service>.json
+```
+
+### How it works
+
+`openApiSpec` is a JUnit test task tagged `openapi` (`gateway-service/build.gradle`). It uses **springdoc-openapi** (`springdoc-openapi-starter-webmvc-api` 3.1.1) to do the following:
+
+1. Start a Spring context with only the web layer. No database or message broker is needed.
+2. Find every `@RestController` and its request mappings.
+3. Read the OpenAPI annotations on each controller and model.
+4. Write the result as `build/openapi/<service>.json`.
+
+springdoc is a test and build dependency only (`build.gradle`). It is never on the runtime classpath, so it adds nothing to the shipped service.
+
+### Annotations it reads
+
+| Annotation | What it adds to the spec |
+| --- | --- |
+| `@Operation` | The operation's summary and description |
+| `@Schema` | Descriptions of request and response models and their fields |
+| `@Tag` | The group the operation appears under |
+| `@ApiResponse` | The possible responses and status codes |
+| `@Hidden` | Removes the operation from the spec |
+
+Our spec makes `@Operation`, `@Schema`, `@Tag` and `@ApiResponse` mandatory. If they are missing, the published reference is missing that documentation too.
+
+## Stage 2: Go services
+
+The four Go services generate their specs from their declared route tables:
+
+- **telemetry-service**
+- **audit-logger**
+- **upgrade-service**
+- **event-streamer**
+
+Each runs in the pinned golang image, with the source tree mounted read-only (`common.sh`):
+
+```bash
+go run ./cmd/openapi -o /out/<svc>/<svc>.json -V <version>
+```
+
+### How it works
+
+Each service has a small entry point at `cmd/openapi/main.go`. In upgrade-service, the whole program is one line:
+
+```go
+os.Exit(spec.Command(os.Args[1:], upgrade.Service, upgrade.Routes(nil), os.Stderr))
+```
+
+The program passes the service's route table, defined in `routes.go`, to the shared library `src/libs/go/openapi`. The library turns those routes into an OpenAPI fragment for the service. The `-V` flag sets the version recorded in the fragment.
+
+The Go spec is generated from the routes the code declares, not from a running server. A route that is not in `routes.go` will not appear in the spec.
+
+## Stage 3: Merge the fragments
+
+The script `src/components/northbound/api-docs/merge_specs.py` combines the six fragments into one spec. It runs in the pinned Python image (`common.sh`).
+
+The merge does more than join files. Customers do not call the Go services directly, but they call the gateway, which forwards requests to them. So the merge maps each Go operation to the gateway path a customer actually uses.
+
+To build that map, the script reads the gateway's route configuration in `gateway-service/src/main/resources/application.yml`. This file is mounted into the container as `gateway-routes.yml`. For each Go operation, the script finds the gateway route that forwards to it and publishes the operation under the gateway path.
+
+The merge also drops operations that customers should not see. Internal operations and anything marked `@Hidden` are left out of the final spec.
+
+## Stage 4: Validate and write the file
+
+The merged document is checked against the OpenAPI specification before it is written:
+
+```bash
+python -m openapi_spec_validator
+```
+
+The Python dependencies, including the validator, are pinned by SHA-256 hash in `api-docs/requirements.txt`. The same versions run on every build.
+
+If validation passes, the container prints the JSON to standard output. The calling script writes it to the path you gave with `-o` / `--out`. The spec's `info.version` field is set from `build/version.sh`, so the spec version always matches the build version.
+
+## Where the spec is published
+
+The validated file is used in two places.
+
+**On the appliance.** `build-app-images.sh` packages the spec in the `api-docs` image. Each appliance serves it at `/api-docs/`.
+
+**On the docs site.** `external-docs.sh` mounts the spec into the `external-docs/` tree. In `docs.json`, the setting below publishes it as the API reference:
+
+```json
+"openapi": { "mount": "api/reference" }
+```
+
+Guide pages can also embed a single operation from the spec with an include directive:
+
+```text
+:::openapi operation <id>
+```
+
+Because both outputs come from the same file, the reference on the appliance and the reference on the docs site match when they are built from the same source.
+
+## Reference
+
+### Services in the spec
+
+| Service | Language | Spec is generated from | Command |
+| --- | --- | --- | --- |
+| gateway-service | Java | `@RestController` mappings and OpenAPI annotations | `./gradlew openApiSpec` |
+| product-service | Java | `@RestController` mappings and OpenAPI annotations | `./gradlew openApiSpec` |
+| telemetry-service | Go | Route table in `routes.go` | `go run ./cmd/openapi` |
+| audit-logger | Go | Route table in `routes.go` | `go run ./cmd/openapi` |
+| upgrade-service | Go | Route table in `routes.go` | `go run ./cmd/openapi` |
+| event-streamer | Go | Route table in `routes.go` | `go run ./cmd/openapi` |
+
+### Tools, specs and files
+
+| Item | Type | Role in the pipeline |
+| --- | --- | --- |
+| OpenAPI | Specification | The format of every fragment and of the final document |
+| springdoc-openapi 3.1.1 (`springdoc-openapi-starter-webmvc-api`) | Java library | Reads Spring controllers and annotations to produce the Java fragments |
+| Gradle `openApiSpec` task | Build task | Runs springdoc as a JUnit test tagged `openapi` |
+| `src/libs/go/openapi` | Go library | Turns a service's route table into its fragment |
+| `cmd/openapi/main.go` | Go program, one per service | Passes the route table to the shared library |
+| `merge_specs.py` | Python script | Combines the six fragments and maps Go operations to gateway paths |
+| `application.yml` (gateway) | Configuration | Supplies the gateway-to-service route map for the merge |
+| `openapi_spec_validator` | Python package | Checks the merged document against the OpenAPI specification |
+| `api-docs/requirements.txt` | Dependency file | Pins the Python dependencies by SHA-256 hash |
+| `build/version.sh` | Script | Supplies the value of `info.version` |
+| `docs.json` | Configuration | Mounts the spec at `api/reference` on the docs site |
