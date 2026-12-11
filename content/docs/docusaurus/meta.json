@@ -3,6 +3,8 @@
   "pages": [
     "build-and-deploy",
     "api-documentation",
-    "authentication"
+    "authentication",
+    "generating-api-documentation-from-source-code",
+    "generating-openapi-spec-from-source-code"
   ]
 }
